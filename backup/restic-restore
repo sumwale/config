@@ -203,11 +203,11 @@ function ask_restic_pass() {
 gpg_base_opts="-q --batch --no-tty --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3"
 restic_bundle_url_enc='-----BEGIN PGP MESSAGE-----
 
-jA0ECQMKpFzzOY8ELt7/0osBoSQ1QJ688PszQA74a70mwjzWEBe9hOzV0tiluYNF
-FnIN2q5Wqi69jcd7qx3WstoBWhuoDM4Qdk9ecGZoyOczuvdJpkjVZ42A6YQjVMOZ
-w8OU9qK57Wb+fFsfNciEzeuZY0Rk1OclRq7Ww5+Pacto2KE9+sXS6NH+X8PiufqC
-j3GVTEngc69be4Uz
-=PR+W
+wy4ECQMI8O/1oQXWzEb//RaNhbO7G1t6euYkkD9EG6X46F8OJxFgItLKVbSvqPY4
+0oEBQGETJnbtbzhznBmwhQJmsNOZ42TQkwhJmRIdiCE4P+zzzi7tUEQIziaXw8FW
+Aviwr9kWqX+w1992tqZ1k9S/x5PpIxAwhbQmAufsLesRohFbSPSxevjWBa16see8
+MxyPQIugJyRG1S9RKzldb3wZuDDH/PQQhQe9v6ISs+4X43Y=
+=ZKem
 -----END PGP MESSAGE-----'
 for i in {1..3}; do
   ask_restic_pass "$restic_login_pass" "remote login"
