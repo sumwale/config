@@ -123,17 +123,15 @@ for ((i = 0; i < n_chunks; i++)); do
 done
 echo "Copying meta-data to the yubikey"
 "$YKMAN" piv objects import --pin "$fido2_pin" 5f00ff "$tmp_dir/meta"
+unset fido2_pin
 
 # Read back and verify
 echo -e "${fg_green}Reading back and verifying the key$fg0"
 for ((i = 0; i < n_chunks; i++)); do
-  "$YKMAN" piv objects export --pin "$fido2_pin" "$(printf '5f00%02x' "$i")" "$tmp_dir/chunk"
-  cat "$tmp_dir/chunk" >> "$tmp_dir/$key_file.new.gz"
-  rm -f "$tmp_dir/chunk"
+  "$YKMAN" piv objects export "$(printf '5f00%02x' "$i")" - >> "$tmp_dir/$key_file.new.gz"
 done
 cmp "$gz_key_file" "$tmp_dir/$key_file.new.gz"
-"$YKMAN" piv objects export --pin "$fido2_pin" 5f00ff "$tmp_dir/meta.read"
-unset fido2_pin
+"$YKMAN" piv objects export 5f00ff "$tmp_dir/meta.read"
 cmp "$tmp_dir/meta" "$tmp_dir/meta.read"
 
 sha256sum "$gz_key_file" | cut -d' ' -f1 > "$out_dir/$key_file.gz.sha256"
