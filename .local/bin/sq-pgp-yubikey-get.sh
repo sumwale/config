@@ -1,6 +1,8 @@
 #!/bin/bash
 
-# Companion script for sq-pgp-yubikey-store.sh that retrieves the stored password.
+# Companion script for sq-pgp-yubikey-store.sh that constructs the password from the
+# stored secret, salt and related information for a given "relying party ID" which
+# is the same as the <ID> provided when storing the credentials.
 
 set -euo pipefail
 
@@ -18,12 +20,18 @@ if ! command -v ykman >/dev/null 2>&1; then
 fi
 
 relying_party="$1"  # ID used to identify a matching non-resident credential
-yubikey_dev=$(fido2-token -L | grep -m1 "vendor=0x1050" | cut -d: -f1)
+# depends on yubikeys since it accesses PIV blobs at specific addresses, hence the grep
+if ! yubikey_dev=$(fido2-token -L | grep -m1 "vendor=0x1050" | cut -d: -f1) \
+    || [ -z "$yubikey_dev" ]; then
+  echo -e "No yubikey found!" >&2 && exit 2
+fi
 
 echo -n "Enter PIN for $yubikey_dev (no touch): "
 read -rs fido2_pin
 echo
-readarray -t meta < <("$YKMAN" piv objects export --pin "$fido2_pin" 5f00ff -)
+if ! readarray -t meta < <("$YKMAN" piv objects export --pin "$fido2_pin" 5f00ff -); then
+  echo "Failed to read metadata" >&2 && exit 2
+fi
 [ ${#meta[@]} -ne 4 ] && echo "Unexpected metadata!" >&2 && exit 2
 # Input: client data hash, RP ID, credential ID, salt
 assert_output=$(printf '%s\n' "$(openssl rand -base64 32)" "$relying_party" \

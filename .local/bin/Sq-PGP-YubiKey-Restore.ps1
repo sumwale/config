@@ -1,7 +1,7 @@
 param([string]$OutputFile = "$PSScriptRoot\restored.asc")
 $ErrorActionPreference = 'Stop'
-$ykmanPath      = 'C:\Program Files\Yubico\YubiKey Manager CLI\ykman.exe'   # adjust
-$expectedSha256 = 'PASTE_64_CHARACTER_SHA256_HERE'
+$ykmanPath      = 'C:\Program Files\Yubico\YubiKey Manager CLI\ykman.exe'
+$expectedSha256 = 'THE-SAVED-SHA256-OF-THE-COMPRESSED-KEY-STORED-IN-YUBIKEY'
 
 if ($expectedSha256 -notmatch '^[0-9a-fA-F]{64}$') {
   throw 'Set $expectedSha256 in this script first'
@@ -10,23 +10,28 @@ if ($expectedSha256 -notmatch '^[0-9a-fA-F]{64}$') {
 $tempDir = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 New-Item -ItemType Directory $tempDir | Out-Null
 
-function Read-PivObject([string]$ObjectId) {
+function Export-PivObject([string]$ObjectId) {
   $objectFile = Join-Path $tempDir $ObjectId
-  & $ykmanPath piv objects export $ObjectId $objectFile
+  # Out-Null keeps ykman's status message out of the function's return value
+  & $ykmanPath piv objects export $ObjectId $objectFile | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "Failed to read PIV object $ObjectId" }
-  , [IO.File]::ReadAllBytes($objectFile)
+  $objectFile
 }
 
 try {
-  # First metadata line is the chunk count
-  $metadataText = [Text.Encoding]::ASCII.GetString((Read-PivObject '5f00ff'))
+  # Metadata is ASCII text; first line is the chunk count
+  Write-Host "Copying meta-data from the yubikey"
+  $metadataText = [IO.File]::ReadAllText((Export-PivObject '5f00ff'))
   $metadata = @($metadataText.Trim() -split '\s+')
   $chunkCount = [int]$metadata[0]
   if ($chunkCount -lt 1 -or $chunkCount -gt 16) { throw "Invalid chunk count: $chunkCount" }
 
+  # Chunks are binary gzip data, so read them as bytes
   $compressedStream = New-Object IO.MemoryStream
   for ($chunkIndex = 0; $chunkIndex -lt $chunkCount; $chunkIndex++) {
-    $chunkBytes = Read-PivObject ('5f00{0:x2}' -f $chunkIndex)
+    Write-Host "Copying key chunk $chunkIndex from the yubikey"
+    $chunkFile = Export-PivObject ('5f00{0:x2}' -f $chunkIndex)
+    $chunkBytes = [IO.File]::ReadAllBytes($chunkFile)
     $compressedStream.Write($chunkBytes, 0, $chunkBytes.Length)
   }
   $compressedKey = $compressedStream.ToArray()

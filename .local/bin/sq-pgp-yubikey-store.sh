@@ -40,8 +40,11 @@ if ! command -v ykman >/dev/null 2>&1; then
 fi
 
 # depends on yubikeys since it accesses PIV blobs at specific addresses, hence the grep
-yubikey_dev=$(fido2-token -L | grep -m1 "vendor=0x1050" | cut -d: -f1)
-tmp_dir=$(mktemp -d sq-yubikey.XXXXXXXXXX)
+if ! yubikey_dev=$(fido2-token -L | grep -m1 "vendor=0x1050" | cut -d: -f1) \
+    || [ -z "$yubikey_dev" ]; then
+  echo -e "${fg_red}No yubikey found!$fg0" >&2 && exit 2
+fi
+tmp_dir=$(mktemp -d tmp-sq-yubikey.XXXXXXXXXX)
 
 trap 'rm -rf "$tmp_dir"' EXIT
 # also handle user interrupts

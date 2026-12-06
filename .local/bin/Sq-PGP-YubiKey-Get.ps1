@@ -4,9 +4,10 @@ param(
   [ValidateNotNullOrEmpty()]
   [string]$RelyingPartyId
 )
+
 $ErrorActionPreference = 'Stop'
-$fidoDir   = 'C:\Program Files\libfido2'                                 # adjust
-$ykmanPath = 'C:\Program Files\Yubico\YubiKey Manager CLI\ykman.exe'     # adjust
+$fidoDir   = 'C:\Program Files\libfido2'
+$ykmanPath = 'C:\Program Files\Yubico\YubiKey Manager CLI\ykman.exe'
 
 $tempDir = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 New-Item -ItemType Directory $tempDir | Out-Null
@@ -32,12 +33,15 @@ try {
 
   # Input: client data hash, RP ID, credential ID, salt
   $assertInputFile = Join-Path $tempDir 'assert.in'
-  [IO.File]::WriteAllLines($assertInputFile, [string[]]@(
+  # LF line endings only: a trailing CR would become part of the RP ID
+  $assertInput = (@(
     [Convert]::ToBase64String($challenge),
     $RelyingPartyId,
     $credentialId,
     $salt
-  ))
+  ) -join "`n") + "`n"
+  [IO.File]::WriteAllText($assertInputFile, $assertInput, [Text.Encoding]::ASCII)
+  Format-Hex -Path $assertInputFile
 
   Write-Host 'Enter the FIDO PIN, then touch the YubiKey.'
   $assertOutput = @(& "$fidoDir\fido2-assert.exe" -G -h -v -i $assertInputFile $devicePath)
