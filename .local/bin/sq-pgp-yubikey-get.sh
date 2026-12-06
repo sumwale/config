@@ -26,10 +26,7 @@ if ! yubikey_dev=$(fido2-token -L | grep -m1 "vendor=0x1050" | cut -d: -f1) \
   echo -e "No yubikey found!" >&2 && exit 2
 fi
 
-echo -n "Enter PIN for $yubikey_dev (no touch): "
-read -rs fido2_pin
-echo
-if ! readarray -t meta < <("$YKMAN" piv objects export --pin "$fido2_pin" 5f00ff -); then
+if ! readarray -t meta < <("$YKMAN" piv objects export 5f00ff -); then
   echo "Failed to read metadata" >&2 && exit 2
 fi
 [ ${#meta[@]} -ne 4 ] && echo "Unexpected metadata!" >&2 && exit 2
