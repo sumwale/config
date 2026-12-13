@@ -39,11 +39,11 @@ find /home/*/.local/share/containers -print0 | \
 # re-encrypt keepassxc-unlock passwords
 creds_dir=/etc/credstore.encrypted
 restic_login_pass="$creds_dir/restic-login"
-gpg_base_opts="--quiet --batch --no-tty --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3"
+sq_base_opts="--quiet --batch"
 kpxc_dir=/var/lib/restic/keys.backup/keepassxc-unlock
 if systemd-analyze has-tpm2 --quiet; then
-  for kpxc_key in "$kpxc_dir"/*/kdbx-*.gpg; do
-    if [[ ! "$kpxc_key" =~ ^$kpxc_dir/([^/]+)/kdbx-([0-9a-fA-F]+)\.gpg$ ]]; then
+  for kpxc_key in "$kpxc_dir"/*/kdbx-*.pgp; do
+    if [[ ! "$kpxc_key" =~ ^$kpxc_dir/([^/]+)/kdbx-([0-9a-fA-F]+)\.pgp$ ]]; then
       continue
     fi
     kpxc_name="${BASH_REMATCH[2]}"
@@ -56,7 +56,8 @@ if systemd-analyze has-tpm2 --quiet; then
         printf '%s' "$kpxc_pass" | systemd-creds --quiet --with-key=host+tpm2 --name="$kpxc_name" encrypt - - >> "$target_file"
         break
       fi
-    done < <(gpg --decrypt $gpg_base_opts 3< <(systemd-creds --name=restic-login decrypt "$restic_login_pass" -) -o - "$kpxc_key")
+    done < <(sq decrypt $sq_base_opts --password-file=<(systemd-creds \
+      --name=restic-login decrypt "$restic_login_pass" -) --output=- "$kpxc_key")
   done
 
   # offer to setup TPM2 unlocking of encrypted disk if present
@@ -93,9 +94,6 @@ elif [ -n "$nvidia_driver_inst" ]; then
   nvidia_dkms="${nvidia_driver_inst/-driver-/-dkms-}"
   dpkg-reconfigure dkms "$nvidia_dkms"
 fi
-
-# kill any lingering gpg processes
-gpgconf --kill all && sleep 5
 
 # disable restic timers
 systemctl disable restic-backup.timer
