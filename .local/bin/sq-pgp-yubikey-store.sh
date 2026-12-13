@@ -72,12 +72,12 @@ if [ "$read_pass" = true ]; then
 else
   key_passwd=$(rand32)
   gz_key_file="$out_dir/$key_file.gz"
-  sq key password --cert-file "$pgp_keyfile" --new-password-file <(printf '%s' "$key_passwd") \
-    --output "$out_dir/$key_file"
+  sq key password --cert-file="$pgp_keyfile" --new-password-file=<(printf '%s' "$key_passwd") \
+    --output="$out_dir/$key_file"
   sq packet dearmor "$out_dir/$key_file" | gzip -9n -c - > "$gz_key_file"
 fi
 # encrypt the password with the old key file and store in a temporary file for the user
-sq encrypt --quiet --without-signature --compression zlib --for-file "$pgp_keyfile" \
+sq encrypt --quiet --without-signature --compression=zlib --for-file="$pgp_keyfile" \
   <<< "$key_passwd" | sq packet dearmor > "$enc_pwd"
 echo -e "${fg_cyan}Password encrypted with $pgp_keyfile stored in $enc_pwd$fg0"
 

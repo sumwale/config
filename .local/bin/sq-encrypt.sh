@@ -6,9 +6,9 @@ set -euo pipefail
 export PATH="/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/sbin:/usr/local/bin"
 
 script_name=$(basename "$0")
-default_for_arg="--for-email=sumwale@yahoo.com"
+default_for_arg="--for-self"
 default_sig_arg="--without-signature"
-default_compress_arg="--compression=bzip2"
+default_profile_arg="--profile=rfc9580"
 skip_dearmor=false
 
 output_arg="--output=-"
@@ -22,14 +22,15 @@ while [ "$#" -gt 0 ]; do
       output_arg="--output=$2"; shift; shift ;;
     --for*) default_for_arg=""; other_args+=("$1"); shift ;;
     --*sign*) default_sig_arg=""; other_args+=("$1"); shift ;;
-    --compression*) default_compress_arg=""; other_args+=("$1"); shift ;;
+    --profile*) default_profile_arg=""; other_args+=("$1"); shift ;;
     *) other_args+=("$1"); shift ;;
   esac
 done
 
 if [ "$skip_dearmor" = "true" ]; then
-  sq encrypt $default_compress_arg $default_sig_arg $default_for_arg "$output_arg" "${other_args[@]}"
+  sq encrypt $default_profile_arg $default_sig_arg $default_for_arg \
+    "$output_arg" "${other_args[@]}"
 else
-  sq encrypt $default_compress_arg $default_sig_arg $default_for_arg --output=- "${other_args[@]}" \
-    | sq packet dearmor "$output_arg"
+  sq encrypt $default_profile_arg $default_sig_arg $default_for_arg \
+    --output=- "${other_args[@]}" | sq packet dearmor "$output_arg"
 fi

@@ -44,6 +44,6 @@ echo "SHA256 match successful"
 
 echo -e '-----BEGIN PGP PRIVATE KEY BLOCK-----\n' > "$out_key_file"
 gzip -d -c "$tmp_dir/$key_file.gz" | base64 -w 64 >> "$out_key_file"
-echo -e '\n-----END PGP PRIVATE KEY BLOCK-----' >> "$out_key_file"
+echo '-----END PGP PRIVATE KEY BLOCK-----' >> "$out_key_file"
 
 echo "Key (in ascii armor format) written to $out_key_file"
