@@ -21,6 +21,82 @@ hostname --file /etc/hostname
 mail_name="$(cat /etc/hostname).localdomain"
 debconf-set-selections <<< "dma dma/mailname string $mail_name"
 
+# generate the signing keys if not present
+keys_dir=/etc/secureboot/keys
+if [ ! -f "$keys_dir/db/db.key" ]; then
+  rm -rf "$keys_dir"
+  mkdir -p /etc/secureboot && chmod 0700 /etc/secureboot
+  /usr/local/sbin/sb-mkkeys.sh /etc/secureboot
+fi
+pcr11_key_dir="$keys_dir/tpm2-pcr"
+if [ ! -f "$pcr11_key_dir/initrd-private-key.pem" ]; then
+  mkdir -p "$pcr11_key_dir" && chmod 0700 "$pcr11_key_dir"
+  ukify genkey --config=/etc/kernel/uki-keygen.conf
+fi
+# link MOK keys to secureboot db keys generated in /etc/secureboot/keys
+mok_keydir=/var/lib/shim-signed/mok
+mkdir -p "$mok_keydir"
+ln -sf "$keys_dir/db/db.der" "$mok_keydir/MOK.der"
+ln -sf "$keys_dir/db/db.key" "$mok_keydir/MOK.priv"
+# register key for MOK registration if not enrolled/queued
+if mokutil --test-key "$mok_keydir/MOK.der"; then
+  mokutil --import "$mok_keydir/MOK.der"
+fi
+# sign systemd-boot efi
+rm -f "/usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed"
+sign-sd-boot.sh --no-trigger
+
+# check if nvidia driver is the correct one, else remove/replace with the correct one
+nvidia_driver=$(ubuntu-drivers list --recommended | mawk '/^nvidia-driver/ { print $1 }')
+nvidia_driver_inst=$(dpkg -l | mawk '/^ii[[:space:]]+nvidia-driver/ { print $2 }')
+if [ "$nvidia_driver" != "$nvidia_driver_inst" ]; then
+  if [ -n "$nvidia_driver_inst" ]; then
+    nala purge "$nvidia_driver_inst" -y
+  fi
+  if [ -n "$nvidia_driver" ]; then
+    # always prefer the dkms package and not the pre-packaged kernel-specific modules
+    nvidia_dkms="${nvidia_driver/-driver-/-dkms-/}"
+    nala update
+    nala install "$nvidia_dkms" "$nvidia_driver" nvidia-prime nvidia-settings --no-install-recommends -y
+    apt-mark auto "$nvidia_dkms" nvidia-prime nvidia-settings
+    systemctl mask nvidia-persistence.service
+    systemctl enable nvidia-suspend.service
+    systemctl enable nvidia-resume.service
+    systemctl enable nvidia-suspend-then-hibernate.service
+  fi
+elif [ -n "$nvidia_driver_inst" ]; then
+  # reconfigure the dkms to regenerate the modules and possibly setup MOK registration
+  nvidia_dkms="${nvidia_driver_inst/-driver-/-dkms-}"
+  dpkg-reconfigure dkms "$nvidia_dkms"
+fi
+
+# ask to setup hibernation and update /etc/kernel/cmdline* accordingly
+if [ -f /swap/swapfile -a "$(findmnt -no FSTYPE --target /swap/swapfile)" == "btrfs" ]; then
+  mem_kb=$(mawk '/^MemTotal:/ {print $2}' /proc/meminfo)
+  swap_mb=$(((mem_kb * 108 + 50 * 1024) / (100 * 1024)))
+  # check secure boot status
+  disable_validate_msg=""
+  sb_state=$(mokutil --sb-state)
+  if [[ $sb_state == *"SecureBoot enabled"* && ! $sb_state == *"validation is disabled"* ]]; then
+    disable_validate_msg="(note that MOK validation in shim will be disabled with secure boot; it is recommended to turn on TPM2 unlocking for encrypted root in the next step which will detect any tampering with kernel or boot time binaries) "
+  fi
+  echo -n "Setup hibernation for the machine by sizing /swap/swapfile to $swap_mb MB?" \
+    "$disable_validate_msg(Y/n) "
+  read -r resp
+  if [ "$resp" != "n" -a "$resp" != "N" ]; then
+    swapoff /swap/swapfile || true
+    rm -f /swap/swapfile
+    btrfs filesystem mkswapfile --size "${swap_mb}m" /swap/swapfile
+    [ -n "$disable_validate_msg" ] && mokutil --disable-validation
+  fi
+  # update the resume offset in /etc/kernel/cmdline
+  resume_offset=$(btrfs inspect-internal map-swapfile -r /swap/swapfile)
+  if [ -n "$resume_offset" ]; then
+    sed -i "s/resume_offset=[0-9]*/resume_offset=$resume_offset/g" /etc/kernel/cmdline
+    sed -i "s/resume_offset=[0-9]*/resume_offset=$resume_offset/g" /etc/kernel/cmdline.recovery
+  fi
+fi
+
 # configure systemd-boot again and reconfigure few other packages that create
 # files unique to the system
 export DEBIAN_FRONTEND=noninteractive
@@ -28,20 +104,19 @@ dpkg-reconfigure -p critical dma nvme-cli openssh-server
 dpkg-reconfigure systemd-boot
 printf '%s\n' "$mail_name" > /etc/mailname
 
-# generate the initrd PCR signing key if not present
-pcr11_key_dir=/etc/secureboot/keys/tpm2-pcr
-if [ ! -f "$pcr11_key_dir/initrd-private-key.pem" ]; then
-  mkdir -p "$pcr11_key_dir"
-  chmod 0700 "$pcr11_key_dir" "$pcr11_key_dir/.."
-  ukify genkey --config=/etc/kernel/uki-keygen.conf
-fi
 # configure all the available kernels
+source /etc/environment
+[ -n "$KERNEL_INSTALL_UKIFY" ] && export KERNEL_INSTALL_UKIFY
 for kver in $(/bin/ls /lib/modules/); do
   linux_img="linux-image-$kver"
   if dpkg-query -s "$linux_img" >/dev/null 2>&1; then
     dpkg-reconfigure "$linux_img"
   fi
 done
+# copy over loader.conf
+if [ -f /boot/efi/loader/loader.conf ]; then
+  cp /etc/secureboot/loader.conf /boot/efi/loader/loader.conf
+fi
 
 # re-create mandb cache
 rm -rf /var/cache/man/*
@@ -85,30 +160,6 @@ if systemd-analyze has-tpm2 --quiet; then
       luks-add-tpm2.sh "$crypt_root_dev"
     fi
   fi
-fi
-
-# check if nvidia driver is the correct one, else remove/replace with the correct one
-nvidia_driver=$(ubuntu-drivers list --recommended | mawk '/^nvidia-driver/ { print $1 }')
-nvidia_driver_inst=$(dpkg -l | mawk '/^ii[[:space:]]+nvidia-driver/ { print $2 }')
-if [ "$nvidia_driver" != "$nvidia_driver_inst" ]; then
-  if [ -n "$nvidia_driver_inst" ]; then
-    nala purge "$nvidia_driver_inst" -y
-  fi
-  if [ -n "$nvidia_driver" ]; then
-    # always prefer the dkms package and not the pre-packaged kernel-specific modules
-    nvidia_dkms="${nvidia_driver/-driver-/-dkms-/}"
-    nala update
-    nala install "$nvidia_dkms" "$nvidia_driver" nvidia-prime nvidia-settings --no-install-recommends -y
-    apt-mark auto "$nvidia_dkms" nvidia-prime nvidia-settings
-    systemctl mask nvidia-persistence.service
-    systemctl enable nvidia-suspend.service
-    systemctl enable nvidia-resume.service
-    systemctl enable nvidia-suspend-then-hibernate.service
-  fi
-elif [ -n "$nvidia_driver_inst" ]; then
-  # reconfigure the dkms to regenerate the modules and possibly setup MOK registration
-  nvidia_dkms="${nvidia_driver_inst/-driver-/-dkms-}"
-  dpkg-reconfigure dkms "$nvidia_dkms"
 fi
 
 # disable restic timers
