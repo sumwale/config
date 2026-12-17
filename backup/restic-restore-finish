@@ -2,7 +2,7 @@
 
 #
 # Script to be run by restic-restore towards the end to perform post-restore actions
-# in a chroot'ed environment that are strictly machine-specific like grub bootloader
+# in a chroot'ed environment that are strictly machine-specific like bootloader
 # installation, keepassxc-unlock registrations using systemd-creds, installing the
 # correct nvidia driver etc.
 #
@@ -21,12 +21,20 @@ hostname --file /etc/hostname
 mail_name="$(cat /etc/hostname).localdomain"
 debconf-set-selections <<< "dma dma/mailname string $mail_name"
 
-# run grub-install, update-grub again and reconfigure few other packages that create
+# configure systemd-boot again and reconfigure few other packages that create
 # files unique to the system
 export DEBIAN_FRONTEND=noninteractive
-dpkg-reconfigure grub-efi-amd64
-dpkg-reconfigure -p critical dma nvme-cli openssh-server shim-signed
+dpkg-reconfigure -p critical dma nvme-cli openssh-server
+dpkg-reconfigure systemd-boot
 printf '%s\n' "$mail_name" > /etc/mailname
+
+# configure all the available kernels
+for kver in $(/bin/ls /lib/modules/); do
+  linux_img="linux-image-$kver"
+  if dpkg-query -s "$linux_img" >/dev/null 2>&1; then
+    dpkg-reconfigure "$linux_img"
+  fi
+done
 
 # re-create mandb cache
 rm -rf /var/cache/man/*
@@ -88,6 +96,7 @@ if [ "$nvidia_driver" != "$nvidia_driver_inst" ]; then
     systemctl mask nvidia-persistence.service
     systemctl enable nvidia-suspend.service
     systemctl enable nvidia-resume.service
+    systemctl enable nvidia-suspend-then-hibernate.service
   fi
 elif [ -n "$nvidia_driver_inst" ]; then
   # reconfigure the dkms to regenerate the modules and possibly setup MOK registration

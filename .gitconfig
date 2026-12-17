@@ -2,8 +2,6 @@
 	autocrlf = input
 	filemode = true
 	pager = delta
-[credential]
-	helper = libsecret
 [interactive]
 	diffFilter = delta --color-only
 [delta]

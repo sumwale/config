@@ -30,14 +30,16 @@ export PATH="/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/sbin:/usr/local/bin"
 # set umask to default so that root operations create readable entities
 umask 022
 
-[ $(id -u) -ne 0 ] && { echo "This script should be run as root"; exit 1; }
-[ "$#" -gt 1 ] && { echo "Usage: one optional argument for the target directory"; exit 1; }
-
 fg_red='\033[31m'
 fg_green='\033[32m'
 fg_orange='\033[33m'
 fg_cyan='\033[36m'
 fg0='\033[00m'
+
+[ $(id -u) -ne 0 ] && echo -e "${fg_red}This script should be run as root$fg0" >&2 && exit 1
+[ "$#" -gt 1 ] && echo -e "${fg_red}Usage: one optional argument for the target directory$fg0" && exit 1
+command -v sq >/dev/null 2>&1 || { \
+  echo -e "${fg_red}sq not found in standard paths!$fg0" >&2; exit 1; }
 
 root_mnt="$1"
 tmp_mnt_prefix=/tmp/restic-sync-tmpmount-
@@ -91,6 +93,8 @@ function cleanup() {
 }
 
 trap "cleanup" EXIT
+# also handle user interrupts
+trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
 
 function find_btrfs_root_copy_fstab() {
   local found_root
@@ -263,8 +267,8 @@ echo -en "Press <Enter> to continue...$fg0"
 read -r dummy
 resticprofile gdrive.restore latest --target "$root_mnt"
 
-# chroot to the target directory and run the finish script for grub install and other
-# post-restore system configurations
+# chroot to the target directory and run the finish script for bootloader install
+# and other post-restore system configurations
 echo -e "${fg_green}Finishing up after the restore.\n$fg0"
 bind_paths=(/dev /dev/pts /proc /run /sys /etc/resolv.conf)
 if [ -d /sys/firmware/efi/efivars ]; then
