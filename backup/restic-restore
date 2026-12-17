@@ -39,7 +39,7 @@ fg0='\033[00m'
 [ $(id -u) -ne 0 ] && echo -e "${fg_red}This script should be run as root$fg0" >&2 && exit 1
 [ "$#" -gt 1 ] && echo -e "${fg_red}Usage: one optional argument for the target directory$fg0" && exit 1
 command -v sq >/dev/null 2>&1 || { \
-  echo -e "${fg_red}sq not found in standard paths!$fg0" >&2; exit 1; }
+  echo -e "${fg_red}sq not found in standard paths, please install$fg0" >&2; exit 1; }
 
 root_mnt="$1"
 tmp_mnt_prefix=/tmp/restic-sync-tmpmount-
@@ -153,23 +153,36 @@ function detect_and_mount_volumes() {
     fi
   done < <(lsblk -n -o FSTYPE,UUID)
   if [ -n "$found_root" ]; then
+    found_root_dev=$(blkid --uuid $found_root)
     root_mnt="${final_mnt_prefix}$found_root"
     echo -e "${fg_green}Mounting devices listed in /etc/fstab copied from " \
-      "device $(blkid --uuid $found_root) on $root_mnt:$fg_cyan\n"
+      "device $found_root_dev on $root_mnt:$fg_cyan\n"
     cat "$tmp_fstab"
     echo
-    echo -en "${fg_orange}Hit <Enter> to proceed with the above setup, else <Ctrl-c> to abort.$fg0"
+    echo -e "${fg_orange}Hit <Enter> to proceed with the above setup, else <Ctrl-c> to abort."
+    echo -en "(btrfs will have additional noatime,compress=zstd:1,discard=async,commit=60 options added)$fg0"
     read resp
     while read -r _ fs_dev fs_mnt fs_type fs_opts; do
       dev_resolved=$(findfs "$fs_dev" 2>/dev/null || printf '%s' "$fs_dev")
       mnt_point="$root_mnt$(printf '%b' "$fs_mnt")"  # printf resolves fstab escapes
       [ ! -d "$mnt_point" ] && mkdir -p "$mnt_point"
       echo -e "${fg_green}Mounting device $dev_resolved on $mnt_point$fg0"
-      mount -t "$fs_type" -o "$fs_opts" "$dev_resolved" "$mnt_point"
+      mount -t "$fs_type" -o "$fs_opts" "$dev_resolved" "$mnt_point" ||
+        { echo -e "${fg_orange}Failed with $dev_resolved, trying with $found_root_dev$fg0" && \
+          mount -t "$fs_type" -o "$fs_opts" "$found_root_dev" "$mnt_point"; } ||
+        { echo -e "${fg_red}Failed to mount at $mnt_point; if using LUKS please" \
+          "change luksOpen mapping to match $fs_dev and try again$fg0"; exit 2; }
       all_mounts+=("$mnt_point")
     done < <($AWK -v supported_fs="$supported_fs vfat msdos auto " '/^[^#].*/ {
         if (NF >= 4 && NF <= 6 && $2 ~ /^\// && index(supported_fs, " " $3 " ")) {
-          print length($2),$1,$2,$3,$4
+          # add some options to btrfs and remove autodefrag if present
+          opts = $4
+          if ($3 == "btrfs") {
+            gsub(/autodefrag,?/, "", opts)
+            sub(/,$/, "", opts)
+            opts = opts ",noatime,compress=zstd:1,discard=async,commit=60"
+          }
+          print length($2),$1,$2,$3,opts
         }
       }' "$tmp_fstab" | sort -ns)
   else
@@ -207,7 +220,7 @@ function ask_restic_pass() {
   chmod 0400 "$pass_file"
 }
 
-sq_base_opts="--quiet --batch"
+sq_base_opts="--quiet --batch --signatures=0"
 restic_bundle_url_enc='-----BEGIN PGP MESSAGE-----
 
 wy4ECQMImQzW6Bux/yH/HrFw3Dde75CsI9lUUaGTIKZapinYeREiGxyAata+tsH3

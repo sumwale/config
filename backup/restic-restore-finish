@@ -28,6 +28,13 @@ dpkg-reconfigure -p critical dma nvme-cli openssh-server
 dpkg-reconfigure systemd-boot
 printf '%s\n' "$mail_name" > /etc/mailname
 
+# generate the initrd PCR signing key if not present
+pcr11_key_dir=/etc/secureboot/keys/tpm2-pcr
+if [ ! -f "$pcr11_key_dir/initrd-private-key.pem" ]; then
+  mkdir -p "$pcr11_key_dir"
+  chmod 0700 "$pcr11_key_dir" "$pcr11_key_dir/.."
+  ukify genkey --config=/etc/kernel/uki-keygen.conf
+fi
 # configure all the available kernels
 for kver in $(/bin/ls /lib/modules/); do
   linux_img="linux-image-$kver"
