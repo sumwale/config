@@ -265,7 +265,7 @@ fi
 # remove some known directories that have changed to symlinks in the backup that cause
 # failures during restore
 check_dirs=("/home/*/.config/gtk-3.0" "/home/*/.config/gtk-4.0" \
-	    "/usr/share/X11/xkb" "/usr/share/doc/*")
+	    "/usr/share/X11/xkb" "/usr/share/groff/site-tmac" "/usr/share/doc/*")
 for check_dir in "${check_dirs[@]}"; do
   resolved_dirs=$(compgen -G "$root_mnt$check_dir")
   for resolved_dir in $resolved_dirs; do

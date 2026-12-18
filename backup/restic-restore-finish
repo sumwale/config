@@ -40,9 +40,11 @@ ln -sf "$keys_dir/db/db.der" "$mok_keydir/MOK.der"
 ln -sf "$keys_dir/db/db.key" "$mok_keydir/MOK.priv"
 # register key for MOK registration if not enrolled/queued
 if mokutil --test-key "$mok_keydir/MOK.der"; then
-  mokutil --import "$mok_keydir/MOK.der"
+  if ! mokutil --import "$mok_keydir/MOK.der"; then
+    echo -e "Failed to import MOK certificate, retrying...\n"
+    mokutil --import "$mok_keydir/MOK.der"
 fi
-# sign systemd-boot efi
+# sign systemd-boot efi which is placed by systemd-boot into /boot/efi in dpkg-reconfigure
 rm -f "/usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed"
 sign-sd-boot.sh --no-trigger
 
@@ -101,18 +103,14 @@ fi
 # files unique to the system
 export DEBIAN_FRONTEND=noninteractive
 dpkg-reconfigure -p critical dma nvme-cli openssh-server
+os_id=$(sed -n 's/^ID=//p' /etc/os-release 2>/dev/null)
+os_id=${os_id:-ubuntu}
+if [ -d /boot/efi/EFI -a ! -d "/boot/efi/EFI/$os_id" ]; then
+  mkdir "/boot/efi/EFI/$os_id"
+fi
 dpkg-reconfigure systemd-boot
 printf '%s\n' "$mail_name" > /etc/mailname
 
-# configure all the available kernels
-source /etc/environment
-[ -n "$KERNEL_INSTALL_UKIFY" ] && export KERNEL_INSTALL_UKIFY
-for kver in $(/bin/ls /lib/modules/); do
-  linux_img="linux-image-$kver"
-  if dpkg-query -s "$linux_img" >/dev/null 2>&1; then
-    dpkg-reconfigure "$linux_img"
-  fi
-done
 # copy over loader.conf
 if [ -f /boot/efi/loader/loader.conf ]; then
   cp /etc/secureboot/loader.conf /boot/efi/loader/loader.conf
@@ -161,6 +159,23 @@ if systemd-analyze has-tpm2 --quiet; then
     fi
   fi
 fi
+
+# update root device in /etc/kernel/cmdline* files to match /etc/fstab
+root_dev=$(mawk '/^[[:space:]]*[^#]/ { if ($2 == "/") print $1 }' /etc/fstab | head -n1)
+if [ -n "$root_dev" ]; then
+  sed -i "s|/dev/mapper/cryptroot|$root_dev|g" /etc/kernel/cmdline
+  sed -i "s|/dev/mapper/cryptroot|$root_dev|g" /etc/kernel/cmdline.recovery
+fi
+
+# configure all the available kernels (do this after possible crypttab changes for TPM2)
+source /etc/environment
+[ -n "$KERNEL_INSTALL_UKIFY" ] && export KERNEL_INSTALL_UKIFY
+for kver in $(/bin/ls /lib/modules/); do
+  linux_img="linux-image-$kver"
+  if dpkg-query -s "$linux_img" >/dev/null 2>&1; then
+    dpkg-reconfigure "$linux_img"
+  fi
+done
 
 # disable restic timers
 systemctl disable restic-backup.timer
