@@ -43,6 +43,7 @@ if mokutil --test-key "$mok_keydir/MOK.der"; then
   if ! mokutil --import "$mok_keydir/MOK.der"; then
     echo -e "Failed to import MOK certificate, retrying...\n"
     mokutil --import "$mok_keydir/MOK.der"
+  fi
 fi
 # sign systemd-boot efi which is placed by systemd-boot into /boot/efi in dpkg-reconfigure
 rm -f "/usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed"
