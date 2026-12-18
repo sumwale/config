@@ -314,9 +314,13 @@ elif [ "$root_fs_type" = "xfs" ]; then
 elif [ "$root_fs_type" = "jfs" ]; then
   fs_prog=jfsutils
 fi
-if [ -n "$fs_prog" ]; then
+if [ -n "$fs_prog" ] && ! chroot "$root_mnt" /usr/bin/dpkg -s "$fs_prog" >/dev/null 2>&1; then
   chroot "$root_mnt" /usr/bin/apt install "$fs_prog" -y --install-recommends --install-suggests
 fi
+# try to update restic-restore-finish from github repo
+chroot "$root_mnt" /bin/sh -c '. /etc/environment.d/99backup.conf && \
+  config_home="$(getent passwd "$RESTIC_BACKUP_PGP_USER" | cut -d: -f6)/config" && \
+  [ -d "$config_home" ] && cd "$config_home" && git pull'
 chroot "$root_mnt" /usr/local/sbin/restic-restore-finish
 
 echo -e "${fg_green}\n\nALL DONE.\n\n\n" \

@@ -66,10 +66,6 @@ if [ "$nvidia_driver" != "$nvidia_driver_inst" ]; then
     systemctl enable nvidia-resume.service
     systemctl enable nvidia-suspend-then-hibernate.service
   fi
-elif [ -n "$nvidia_driver_inst" ]; then
-  # reconfigure the dkms to regenerate the modules and possibly setup MOK registration
-  nvidia_dkms="${nvidia_driver_inst/-driver-/-dkms-}"
-  dpkg-reconfigure dkms "$nvidia_dkms"
 fi
 
 # ask to setup hibernation and update /etc/kernel/cmdline* accordingly
@@ -167,14 +163,12 @@ if [ -n "$root_dev" ]; then
   sed -i "s|/dev/mapper/cryptroot|$root_dev|g" /etc/kernel/cmdline.recovery
 fi
 
-# configure all the available kernels (do this after possible crypttab changes for TPM2)
+# configure all the available kernels at the end after all system config changes
 source /etc/environment
 [ -n "$KERNEL_INSTALL_UKIFY" ] && export KERNEL_INSTALL_UKIFY
 for kver in $(/bin/ls /lib/modules/); do
   linux_img="linux-image-$kver"
-  if dpkg-query -s "$linux_img" >/dev/null 2>&1; then
-    dpkg-reconfigure "$linux_img"
-  fi
+  dpkg -s "$linux_img" >/dev/null 2>&1 && dpkg-reconfigure "$linux_img"
 done
 
 # disable restic timers
