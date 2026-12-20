@@ -58,11 +58,11 @@ if [ "$nvidia_driver" != "$nvidia_driver_inst" ]; then
   fi
   if [ -n "$nvidia_driver" ]; then
     # always prefer the dkms package and not the pre-packaged kernel-specific modules
-    nvidia_dkms="${nvidia_driver/-driver-/-dkms-/}"
+    nvidia_dkms="${nvidia_driver/-driver-/-dkms-}"
     nala update
-    nala install "$nvidia_dkms" "$nvidia_driver" nvidia-prime nvidia-settings --no-install-recommends -y
+    nala install "$nvidia_dkms" "$nvidia_driver" nvidia-prime nvidia-settings --no-install-recommends --purge -y
     apt-mark auto "$nvidia_dkms" nvidia-prime nvidia-settings
-    systemctl mask nvidia-persistence.service
+    systemctl mask nvidia-persistenced.service
     systemctl enable nvidia-suspend.service
     systemctl enable nvidia-resume.service
     systemctl enable nvidia-suspend-then-hibernate.service
